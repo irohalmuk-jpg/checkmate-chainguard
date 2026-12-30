@@ -1,4 +1,4 @@
-"""Core checks: secret-leak + test-guard. Stdlib only, no network."""
+"""Core checks: secret-leak + test-guard + danger-guard. Stdlib only, no network."""
 from __future__ import annotations
 import re
 from dataclasses import dataclass, asdict
@@ -69,6 +69,35 @@ def check_test_guard(added, removed, changed_files) -> list[Finding]:
             f"Production code changed ({len(prod_changed)} file(s)) with no test change. Add/adjust a test."))
     return out
 
+
+DANGER_PATTERNS = [
+    ("eval-exec", re.compile(r"\b(?:eval|exec)\s*\("), "eval/exec on dynamic input is code injection waiting to happen — parse data, don't execute it."),
+    ("shell-true", re.compile(r"shell\s*=\s*True|os\.system\s*\("), "Shell execution with string commands enables command injection — use argv lists without a shell."),
+    ("unsafe-deserialize", re.compile(r"pickle\.loads?\s*\(|yaml\.load\s*\((?![^)]*SafeLoader)|marshal\.loads\s*\("), "Unsafe deserialization of untrusted data can execute arbitrary code — use a safe loader/format."),
+    ("tls-verify-off", re.compile(r"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true"), "TLS verification disabled — MITM can read/modify traffic. Fix the cert chain instead."),
+    ("sql-format", re.compile(r"(?i)(?:execute|query)\s*\(\s*f?[\"'][^\"']*(?:SELECT|INSERT|UPDATE|DELETE)[^\"']*(?:%s|\{|\+\s*\w)"), "SQL built by string formatting — use parameterized queries."),
+    ("curl-pipe-shell", re.compile(r"curl[^|\n]*\|\s*(?:sudo\s+)?(?:ba)?sh\b|wget[^|\n]*\|\s*(?:ba)?sh\b"), "curl | sh executes unreviewed remote code in CI — pin and verify the artifact."),
+    ("ci-write-all", re.compile(r"permissions\s*:\s*write-all|pull_request_target\s*:"), "Over-privileged CI trigger/permissions — scope tokens to least privilege."),
+    ("chmod-777", re.compile(r"chmod\s+(?:-R\s+)?0?777\b"), "World-writable permissions — grant the minimum needed."),
+]
+ENV_FILE = re.compile(r"(^|/)\.env(\.|$)|(^|/)(id_rsa|.*\.pem|.*\.key|credentials\.json)$")
+
+def check_danger_guard(added, changed_files) -> list[Finding]:
+    out=[]
+    for f in changed_files:
+        base=f[8:] if f.startswith("DELETED:") else f
+        if not f.startswith("DELETED:") and ENV_FILE.search(base) and not base.endswith((".example",".sample",".template")):
+            out.append(Finding("danger-guard","fail",base,0,"Credential/env file added to the repo — keep secrets out of git, commit a .env.example instead."))
+    for path, lineno, text in added:
+        if TEST_FILE.search(path):
+            continue
+        for name, pat, msg in DANGER_PATTERNS:
+            if pat.search(text):
+                sev = "warn" if name in ("ci-write-all",) else "fail"
+                out.append(Finding("danger-guard",sev,path,lineno,f"{name}: {msg}"))
+                break
+    return out
+
 def parse_diff(diff: str):
     added=[]; removed=[]; files=[]; cur=""; new_line=0; old_line=0
     for raw in diff.splitlines():
@@ -94,4 +123,4 @@ def parse_diff(diff: str):
 
 def run_checks(diff: str) -> list[Finding]:
     added, removed, files = parse_diff(diff)
-    return check_secret_leak(added) + check_test_guard(added, removed, files)
+    return check_secret_leak(added) + check_test_guard(added, removed, files) + check_danger_guard(added, files)

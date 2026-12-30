@@ -31,3 +31,20 @@ class TestChainguard(unittest.TestCase):
         d=diff("app.py",["def add(a,b): return a+b"])+diff("tests/test_app.py",["assert add(1,2)==3"])
         self.assertFalse([x for x in run_checks(d) if x.severity=="fail"])
 if __name__=="__main__": unittest.main()
+
+class TestDangerGuard(unittest.TestCase):
+    def test_eval_fails(self):
+        f=run_checks(diff("app.py",["result = eval(user_input)"])+diff("tests/test_app.py",["assert True"]))
+        self.assertTrue(any(x.check=="danger-guard" and x.severity=="fail" for x in f))
+    def test_tls_off_fails(self):
+        f=run_checks(diff("app.py",["requests.get(url, verify=False)"])+diff("tests/test_app.py",["assert True"]))
+        self.assertTrue(any(x.check=="danger-guard" for x in f))
+    def test_env_file_fails(self):
+        f=run_checks(diff(".env",["FOO=bar"]))
+        self.assertTrue(any(x.check=="danger-guard" and x.severity=="fail" for x in f))
+    def test_env_example_passes(self):
+        f=run_checks(diff(".env.example",["FOO=your-value"]))
+        self.assertFalse([x for x in f if x.check=="danger-guard"])
+    def test_safe_code_passes(self):
+        f=run_checks(diff("app.py",["data = json.loads(payload)"])+diff("tests/test_app.py",["assert data"]))
+        self.assertFalse([x for x in f if x.check=="danger-guard"])

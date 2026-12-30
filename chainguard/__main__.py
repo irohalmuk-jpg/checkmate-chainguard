@@ -10,7 +10,7 @@ def get_diff(args):
     return r.stdout
 
 def main(argv=None):
-    p=argparse.ArgumentParser(prog="chainguard", description="Chainguard Check: secret-leak + test-guard for agent PRs")
+    p=argparse.ArgumentParser(prog="chainguard", description="Chainguard Check: secret-leak + test-guard + danger-guard for agent PRs")
     p.add_argument("--base", default="origin/main"); p.add_argument("--head", default="HEAD")
     p.add_argument("--diff", help="diff file, or - for stdin (overrides --base/--head)")
     p.add_argument("--format", choices=["text","json","markdown"], default="text")
@@ -23,7 +23,7 @@ def main(argv=None):
     elif a.format=="markdown":
         print("## ⛓️ Chainguard Check: " + ("❌ FAIL" if fails else "✅ PASS"))
         for f in findings: print(f"- **{f.severity.upper()}** `{f.check}` {f.file}:{f.line} — {f.message}")
-        if not findings: print("- No secret-leak or test-guard findings.")
+        if not findings: print("- No findings — secret-leak, test-guard and danger-guard clean.")
     else:
         for f in findings: print(f"{f.severity.upper():4} [{f.check}] {f.file}:{f.line} {f.message}")
         print("FAIL" if fails else "PASS", f"({len(findings)} finding(s))")
