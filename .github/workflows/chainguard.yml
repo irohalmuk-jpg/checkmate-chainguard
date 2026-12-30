@@ -1,0 +1,15 @@
+name: Chainguard Check
+on: [pull_request]
+jobs:
+  chainguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Run Chainguard (secret-leak + test-guard)
+        run: |
+          python3 -m chainguard --base "origin/${{ github.base_ref }}" --head HEAD \
+            --format markdown | tee -a "$GITHUB_STEP_SUMMARY"
+          test ${PIPESTATUS[0]} -eq 0
